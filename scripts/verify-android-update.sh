@@ -3,16 +3,27 @@
 set -euo pipefail
 apk="mobile/android/app/build/outputs/apk/release/app-release.apk"
 tools_dir="$(find "${ANDROID_HOME:?}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-cert() { "$tools_dir/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+cert() {
+  local report digest
+  report="$("$tools_dir/apksigner" verify --verbose --print-certs "$1")" || return 1
+  # The signer prefix varies between Android SDK build-tools versions.
+  digest="$(printf '%s\n' "$report" | awk '/certificate SHA-256 digest:/ && !/Source Stamp/ {print tolower($NF)}' | sort -u)"
+  if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "::error::Expected one APK signer certificate" >&2
+    printf '%s\n' "$report" | grep -Ei 'signer|certificate SHA-256' >&2 || true
+    return 1
+  fi
+  printf '%s' "$digest"
+}
 version() { "$tools_dir/aapt" dump badging "$1" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p"; }
 package_id() { "$tools_dir/aapt" dump badging "$1" | sed -n "s/^package: name='\([^']*\)'.*/\1/p"; }
 new_cert="$(cert "$apk")"
 new_version="$(version "$apk")"
-test -n "$new_cert" && test "$new_version" = "$VERSION_CODE"
+test "$new_version" = "$VERSION_CODE" || { echo "::error::Unexpected Android build number"; exit 1; }
 test "$(package_id "$apk")" = "com.umitbozdag.backstage2"
 
 # Pin the public certificate from the Windows-protected signing identity.
-test "$new_cert" = "93e4d83c16ee649db6bb6ce4336cedc32f6c9347ff3a5d5d30131d43c3acea32" || { echo "::error::Unexpected signing identity"; exit 1; }
+test "$new_cert" = "93e4d83c16ee649db6bb6ce4336cedc32f6c9347ff3a5d5d30131d43c3acea32" || { echo "::error::Unexpected signing identity (public certificate SHA-256: $new_cert)"; exit 1; }
 # A successful release listing distinguishes first publication from an API failure.
 tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
 if ! grep -qx 'android-v2-latest' <<< "$tags"; then
