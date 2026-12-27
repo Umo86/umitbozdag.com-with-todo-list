@@ -1,8 +1,4 @@
-# Builds the Backstage Android app on every update that goes live (push to
-# main) and publishes it as the "android-latest" release, so the newest APK
-# is always at umitbozdag.com/app (button) and at:
-# https://github.com/Umo86/umitbozdag.com-with-todo-list/releases/download/android-latest/Backstage.apk
-# The release notes come from the newest entry in lib/changelog.json.
+# Backstage 2 has its own release channel. The original android-latest remains available.
 name: Android app
 
 on:
@@ -20,12 +16,14 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ github.token }}
       VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -40,72 +38,63 @@ jobs:
         working-directory: mobile
         env:
           # Firebase config for push notifications (optional): see mobile/prepare.mjs
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.BACKSTAGE2_GOOGLE_SERVICES_JSON }}
         run: |
           npm ci --no-audit --no-fund
           node prepare.mjs
           npx cap sync android
 
-      - name: Load the existing app signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/backstage.jks"
-            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/backstage.jks" >> "$GITHUB_ENV"
-            echo "::add-mask::$KEYSTORE_PASSWORD"
-            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_ALIAS=${KEY_ALIAS:-backstage}" >> "$GITHUB_ENV"
-          else
-            echo "::error::The existing app signing key is required. Keeping the published app unchanged. Do not uninstall the installed app."
-            exit 1
-          fi
-
-      - name: Build the APK
+      - name: Compile unsigned release
         working-directory: mobile/android
         run: |
           chmod +x gradlew
-          set -o pipefail
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Sign Backstage 2
+        env:
+          KEYSTORE_B64: ${{ secrets.BACKSTAGE2_KEYSTORE_B64 }}
+          STORE_PASS: ${{ secrets.BACKSTAGE2_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" && test -n "$STORE_PASS" || { echo "::error::Missing Backstage 2 signing configuration"; exit 1; }
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/backstage2.XXXXXX")"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
+          unset KEYSTORE_B64
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          out=mobile/android/app/build/outputs/apk/release
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-pass env:STORE_PASS --key-pass env:STORE_PASS \
+            --out "$out/app-release.apk" "$out/app-release-unsigned.apk"
 
       - name: Verify compatibility with the published app
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/verify-android-update.sh
 
       - name: Publish the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cp mobile/android/app/build/outputs/apk/release/app-release.apk Backstage.apk
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk Backstage2.apk
           node -e '
             const c = require("./lib/changelog.json")[0] || { title: "Update", items: [] };
-            const lines = [`Build ${process.env.VERSION_CODE} · ${c.title}`, "", ...c.items.map((i) => "- " + i), "", `From ${process.env.GITHUB_SHA.slice(0, 7)}. Download Backstage.apk on your phone and open it to install.`];
+            const lines = [`Build ${process.env.VERSION_CODE} · ${c.title}`, "", ...c.items.map((i) => "- " + i), "", `From ${process.env.GITHUB_SHA.slice(0, 7)}. Download Backstage2.apk on your phone and open it to install.`];
             if (!process.env.COMPATIBLE_FROM_BUILD) throw new Error("Compatibility verification is required before publication");
             lines.push("", `Compatible updates from build ${process.env.COMPATIBLE_FROM_BUILD}`);
             require("fs").writeFileSync("notes.md", lines.join("\n"));
           '
           # Upload an immutable build first. Never delete the working download.
-          gh release create "android-build-${VERSION_CODE}" Backstage.apk \
-            --title "Backstage for Android · build ${VERSION_CODE}" \
+          gh release create "android-v2-build-${VERSION_CODE}" Backstage2.apk \
+            --title "Backstage 2 for Android · build ${VERSION_CODE}" \
             --notes-file notes.md --prerelease --target "$GITHUB_SHA"
-          if gh release view android-latest >/dev/null 2>&1; then
-            gh release upload android-latest Backstage.apk --clobber
-            gh release edit android-latest \
-              --title "Backstage for Android · build ${VERSION_CODE}" --notes-file notes.md
+          if gh release view android-v2-latest >/dev/null 2>&1; then
+            gh release upload android-v2-latest Backstage2.apk --clobber
+            gh release edit android-v2-latest \
+              --title "Backstage 2 for Android · build ${VERSION_CODE}" --notes-file notes.md
           else
-            gh release create android-latest Backstage.apk \
-            --title "Backstage for Android · build ${VERSION_CODE}" \
+            gh release create android-v2-latest Backstage2.apk \
+            --title "Backstage 2 for Android · build ${VERSION_CODE}" \
             --notes-file notes.md \
             --prerelease --target "$GITHUB_SHA"
           fi
-
-      - name: Publish the build log (failed builds only)
-        if: failure()
-        run: |
-          if [ ! -s build.log ]; then
-            printf 'Build %s stopped before APK compilation. Check the workflow steps for the missing signing key or setup failure.\n' "$VERSION_CODE" > build.log
-          fi
-          gh release delete android-build-log --yes --cleanup-tag || true
-          gh release create android-build-log build.log \
-            --title "Android build log (failed)" \
-            --notes "Build ${VERSION_CODE} from ${GITHUB_SHA::7} failed." \
-            --prerelease --target "$GITHUB_SHA"

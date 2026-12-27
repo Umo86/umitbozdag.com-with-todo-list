@@ -1,6 +1,6 @@
 {
-  "appId": "com.umitbozdag.backstage",
-  "appName": "Backstage",
+  "appId": "com.umitbozdag.backstage2",
+  "appName": "Backstage 2",
   "webDir": "www",
   "server": {
     "url": "https://umitbozdag.com",

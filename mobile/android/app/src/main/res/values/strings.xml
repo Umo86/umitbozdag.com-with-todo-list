@@ -1,10 +1,10 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Backstage</string>
-    <string name="title_activity_main">Backstage</string>
-    <string name="package_name">com.umitbozdag.backstage</string>
-    <string name="custom_url_scheme">com.umitbozdag.backstage</string>
+    <string name="app_name">Backstage 2</string>
+    <string name="title_activity_main">Backstage 2</string>
+    <string name="package_name">com.umitbozdag.backstage2</string>
+    <string name="custom_url_scheme">com.umitbozdag.backstage2</string>
     <string name="shortcut_add">Add a task</string>
-    <string name="shortcut_add_long">Add a task to Backstage</string>
+    <string name="shortcut_add_long">Add a task to Backstage 2</string>
     <string name="shortcut_today">Today</string>
 </resources>

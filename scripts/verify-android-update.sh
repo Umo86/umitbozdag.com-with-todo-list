@@ -9,10 +9,23 @@ package_id() { "$tools_dir/aapt" dump badging "$1" | sed -n "s/^package: name='\
 new_cert="$(cert "$apk")"
 new_version="$(version "$apk")"
 test -n "$new_cert" && test "$new_version" = "$VERSION_CODE"
-test "$(package_id "$apk")" = "com.umitbozdag.backstage"
+test "$(package_id "$apk")" = "com.umitbozdag.backstage2"
 
-release_data="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/android-latest")"
-old_asset="$(printf '%s' "$release_data" | jq -r '.assets[] | select(.name == "Backstage.apk") | .id')"
+# Pin the public certificate from the Windows-protected signing identity.
+test "$new_cert" = "93e4d83c16ee649db6bb6ce4336cedc32f6c9347ff3a5d5d30131d43c3acea32" || { echo "::error::Unexpected signing identity"; exit 1; }
+# A successful release listing distinguishes first publication from an API failure.
+tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
+if ! grep -qx 'android-v2-latest' <<< "$tags"; then
+  if grep -q '^android-v2-build-' <<< "$tags"; then
+    echo "::error::Missing stable release. Recover the previous verified APK first."
+    exit 1
+  fi
+  echo "COMPATIBLE_FROM_BUILD=$new_version" >> "$GITHUB_ENV"
+  echo "Verified first Backstage 2 package and signing certificate."
+  exit 0
+fi
+release_data="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/android-v2-latest")"
+old_asset="$(printf '%s' "$release_data" | jq -r '.assets[] | select(.name == "Backstage2.apk") | .id')"
 test -n "$old_asset"
 gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$old_asset" > "$RUNNER_TEMP/previous-backstage.apk"
 old="$RUNNER_TEMP/previous-backstage.apk"

@@ -8,8 +8,8 @@
         android:shortcutLongLabel="@string/shortcut_add_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="backstage://add"
-            android:targetPackage="com.umitbozdag.backstage"
+            android:data="backstage2://add"
+            android:targetPackage="com.umitbozdag.backstage2"
             android:targetClass="com.umitbozdag.backstage.MainActivity" />
     </shortcut>
     <shortcut
@@ -20,8 +20,8 @@
         android:shortcutLongLabel="@string/shortcut_today">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="backstage://today"
-            android:targetPackage="com.umitbozdag.backstage"
+            android:data="backstage2://today"
+            android:targetPackage="com.umitbozdag.backstage2"
             android:targetClass="com.umitbozdag.backstage.MainActivity" />
     </shortcut>
 </shortcuts>
