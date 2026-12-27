@@ -112,7 +112,16 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
   const [due, setDue] = useState<string[]>([]);
   const seen = useRef<Set<string>>(new Set());
 
+  const pageRef = useRef<HTMLDivElement>(null);
   const setView = useCallback((v: View) => {
+    if (v === "mine" || v === "joint") {
+      setTaskFilters(DEFAULT_FILTERS);
+      if (v === "joint") {
+        setJointFor("all");
+        setJointTab("todos");
+        setProject(null);
+      }
+    }
     // Joint, Wedding, Us and Messages only exist on the Personal side
     if (PERSONAL_ONLY.includes(v) && spaceRef.current !== "personal") {
       setSpaceState("personal");
@@ -120,22 +129,28 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
     }
     setViewState(v);
     remember(VIEW_KEY, v);
+    pageRef.current?.scrollTo({ top: 0 });
     window.scrollTo({ top: 0 });
   }, []);
   /** Switch side. Anything that only exists on the other side closes. */
-  const setSpace = useCallback((sp: Space) => {
+  const setSpace = useCallback((sp: Space, destination?: "mine" | "joint") => {
     setSpaceState(sp);
     remember(SPACE_KEY, sp);
     setProject(null);
     setTaskFilters(DEFAULT_FILTERS);
     setSheet(null);
+    if (destination) {
+      setView(destination);
+      return;
+    }
     setViewState((v) => {
       const next = sp === "work" && !WORK_VIEWS.includes(v) ? "today" : v;
       remember(VIEW_KEY, next);
       return next;
     });
+    pageRef.current?.scrollTo({ top: 0 });
     window.scrollTo({ top: 0 });
-  }, []);
+  }, [setView]);
 
   useEffect(() => {
     // this device's side: a browser starts on Work, the phone app on Personal
@@ -611,6 +626,12 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
   ];
   const openCount = (l: ListName) => tasks.filter((t) => t.owner === me?.id && t.list === l && t.status !== "done").length;
   const jointOpen = joint.filter((t) => t.status !== "done").length;
+  // The Work screen can be visible in the office. Keep private activity off it.
+  const lists = [
+    { id: "work", label: "Work", icon: <IconWork />, count: openCount("work") },
+    { id: "personal", label: "Personal", icon: <IconHome />, count: space === "personal" ? openCount("personal") : null },
+    { id: "joint", label: "Joint", icon: <IconJoint />, count: space === "personal" ? jointOpen : null },
+  ] as const;
   const unread = bs.messages.filter((m) => !m.read_at).length;
   const dueTasks = due
     .map((id) => tasks.find((t) => t.id === id))
@@ -696,12 +717,12 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
   const NAV: Array<{ id: View; label: string; n?: number; icon: React.ReactNode }> = personal
     ? [
         { id: "today", label: "Today", icon: <IconToday /> },
-        { id: "mine", label: "My tasks", n: openCount("personal"), icon: <IconCheck /> },
-        { id: "finance", label: "Finance", icon: <span className="bs-finance-nav-icon" aria-hidden="true">£</span> },
+        { id: "mine", label: "Tasks", n: openCount("personal"), icon: <IconCheck /> },
         { id: "joint", label: "Joint", n: jointOpen, icon: <IconJoint /> },
-        { id: "wedding", label: "Wedding", n: weddingOpen, icon: <IconRing /> },
         { id: "calendar", label: "Calendar", icon: <IconCal /> },
-        { id: "us", label: "Us", n: bs.chatUnread, icon: <IconHeart /> },
+        { id: "us", label: "Chat & Us", n: bs.chatUnread, icon: <IconHeart /> },
+        { id: "wedding", label: "Wedding", n: weddingOpen, icon: <IconRing /> },
+        { id: "finance", label: "Finance", icon: <span className="bs-finance-nav-icon" aria-hidden="true">£</span> },
       ]
     : [
         { id: "today", label: "Today", icon: <IconToday /> },
@@ -709,11 +730,17 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
         { id: "calendar", label: "Calendar", icon: <IconCal /> },
       ];
   const mobileNav = mobileNavigation(NAV);
-  const moreSelected = mobileNav.more.some(item => item.id === view);
+  const shopping = view === "joint" && jointTab === "shopping";
+  const moreSelected = shopping || mobileNav.more.some(item => item.id === view);
+  const openShopping = () => {
+    setSheet(null);
+    setView("joint");
+    setJointTab("shopping");
+  };
 
   return (
     <div className="bs-app" data-view={view} data-space={space} data-me={me.id} data-preview={preview || undefined} data-keyboard={keyboard || undefined}>
-      <div className="bs-page">
+      <div className="bs-page" ref={pageRef}>
       {preview && <div className="bs-preview-banner"><span><strong>Test version</strong> · Sample data saved in this browser. Your real data stays separate.</span><div className="bs-preview-actions"><label>Preview user<select aria-label="Preview user" value={me.id} onChange={e => { setSheet(null); void bs.signIn(e.target.value, "preview"); }}><option value="umit">Umit</option><option value="dilfiraz">Dilfiraz</option></select></label><a href="/backstage/preview/mobile" target="_top">Phone view</a><button onClick={() => { if (window.confirm("Reset the sample tasks and preview changes?")) { resetPreview(); window.location.reload(); } }}>Reset preview</button></div></div>}
       <header className="bs-head">
         <div className="bs-title">
@@ -843,10 +870,36 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
       <div className="bs-body">
       <nav className="bs-desktop-nav" aria-label="Workspace sections">
         <p className="bs-nav-label">Your {personal ? "personal" : "work"} space</p>
-        {NAV.map(n => <button key={n.id} aria-current={view === n.id ? "page" : undefined} onClick={() => setView(n.id)}>{n.icon}<span>{n.label}</span>{!!n.n && <small>{n.n}</small>}</button>)}
-        <div className="bs-nav-bottom"><button onClick={() => setSheet({ kind: "projects" })}><IconWork /><span>Manage projects</span></button><button onClick={() => setSheet({ kind: "help" })}><span aria-hidden="true">?</span><span>Help & shortcuts</span></button></div>
+        {NAV.map(n => (
+          <button key={n.id} aria-current={!shopping && view === n.id ? "page" : undefined} onClick={() => setView(n.id)}>
+            {n.icon}<span>{n.id === "mine" ? (personal ? "Personal tasks" : "Work tasks") : n.label}</span>
+            {!!n.n && <small>{n.n}</small>}
+          </button>
+        ))}
+        {personal && <button aria-current={shopping ? "page" : undefined} onClick={openShopping}><span aria-hidden="true">🛒</span><span>Shopping</span></button>}
+        <div className="bs-nav-bottom">
+          <button onClick={() => setSheet({ kind: "projects" })}><IconWork /><span>Projects</span></button>
+          <button onClick={() => setSheet({ kind: "settings" })}><span aria-hidden="true">⚙</span><span>Settings</span></button>
+          <button onClick={() => setSheet({ kind: "help" })}><span aria-hidden="true">?</span><span>Help & shortcuts</span></button>
+        </div>
       </nav>
       <main className="bs-main" id="backstage-main">
+        {(showCapture || view === "joint") && (
+          <nav className="bs-list-picker" aria-label="To-do lists">
+            {lists.map(({ id, label, icon, count }) => {
+              const active = id === "joint" ? view === "joint" && jointTab === "todos" : view === "mine" && space === id;
+              return (
+                <button key={id} type="button" aria-current={active ? "page" : undefined}
+                  aria-label={label + " to-do list" + (count === null ? "" : ", " + count + " open")}
+                  onClick={() => id === "joint" ? setSpace("personal", "joint") : setSpace(id, "mine")}>
+                  {icon}
+                  <span>{label}</span>
+                  {count !== null && <strong>{count}</strong>}
+                </button>
+              );
+            })}
+          </nav>
+        )}
         {showCapture && <QuickCapture key={`${space}:${view}:${project ?? "all"}:${captureRevision}`} context={captureContext} storageKey={captureStorageKey} projects={spaceProjects} users={personal ? users : []} defaultProject={view === "mine" ? project : null} onAdd={addCaptured} onDetails={(draft, title) => setSheet({ kind: "new-task", draft: draft ?? undefined, title })} />}
         {view === "today" && (
           <Dashboard
@@ -1062,9 +1115,9 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
       </div>
       </div>
 
-      <nav className="bs-bottom" aria-label="Sections" style={{ ["--cols" as string]: mobileNav.primary.length + (mobileNav.more.length ? 1 : 0) }}>
+      <nav className="bs-bottom" aria-label="Sections" style={{ ["--cols" as string]: mobileNav.primary.length + 1 }}>
         {mobileNav.primary.map((n) => (
-          <button key={n.id} data-nav={n.id} aria-current={view === n.id ? "page" : undefined} onClick={() => setView(n.id)}>
+          <button key={n.id} data-nav={n.id} aria-current={!shopping && view === n.id ? "page" : undefined} onClick={() => setView(n.id)}>
             <span className="ico">
               {n.icon}
               {!!n.n && personal && (n.id === "joint" || n.id === "us") && <span className={`badge${n.id === "us" ? " us" : ""}`}>{n.n}</span>}
@@ -1072,10 +1125,38 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
             <span className="lbl">{n.label}</span>
           </button>
         ))}
-        {!!mobileNav.more.length && <button data-nav="more" aria-label="More sections" aria-current={moreSelected ? "page" : undefined} aria-expanded={sheet?.kind === "navigation"} aria-haspopup="dialog" onClick={() => setSheet({ kind: "navigation" })}><span className="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></span><span className="lbl">More</span></button>}
+        <button data-nav="more" aria-label={personal && bs.chatUnread ? "More sections, " + bs.chatUnread + " unread chat messages" : "More sections"} aria-current={moreSelected ? "page" : undefined} aria-expanded={sheet?.kind === "navigation"} aria-haspopup="dialog" onClick={() => setSheet({ kind: "navigation" })}><span className="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>{personal && bs.chatUnread > 0 && <span className="badge us">{bs.chatUnread}</span>}</span><span className="lbl">More</span></button>
       </nav>
 
-      {sheet?.kind === "navigation" && <div className="bs-scrim" onMouseDown={event => { if (event.target === event.currentTarget) setSheet(null); }}><section className="bs-drawer bs-sheet bs-mobile-menu" role="dialog" aria-modal="true" aria-labelledby="bs-more-heading" tabIndex={-1}><div className="bs-grab" aria-hidden="true"/><div className="bs-drawer-head"><h2 id="bs-more-heading">More</h2><button className="bs-x" aria-label="Close" onClick={() => setSheet(null)}>×</button></div><nav aria-label="More sections">{mobileNav.more.map(item => <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => { setSheet(null); setView(item.id); }}><span className="bs-menu-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span>{!!item.n && <small>{item.n}</small>}<span aria-hidden="true">›</span></button>)}</nav><div className="bs-menu-tools"><button onClick={() => setSheet({ kind: "projects" })}>Projects</button><button onClick={() => setSheet({ kind: "help" })}>Help</button><button onClick={() => setSheet({ kind: "settings" })}>Settings</button></div></section></div>}
+      {sheet?.kind === "navigation" && (
+        <div className="bs-scrim" onMouseDown={event => { if (event.target === event.currentTarget) setSheet(null); }}>
+          <section className="bs-drawer bs-sheet bs-mobile-menu" role="dialog" aria-modal="true" aria-labelledby="bs-more-heading" tabIndex={-1}>
+            <div className="bs-grab" aria-hidden="true" />
+            <div className="bs-drawer-head">
+              <h2 id="bs-more-heading">{personal ? "Personal" : "Work"} menu</h2>
+              <button className="bs-x" aria-label="Close" onClick={() => setSheet(null)}>×</button>
+            </div>
+            {personal && <nav aria-label="More sections">
+              {mobileNav.more.map(item => (
+                <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => { setSheet(null); setView(item.id); }}>
+                  <span className="bs-menu-icon" aria-hidden="true">{item.icon}</span>
+                  <span>{item.label}</span>
+                  {!!item.n && <small>{item.n}</small>}
+                  <span aria-hidden="true">›</span>
+                </button>
+              ))}
+              <button aria-current={shopping ? "page" : undefined} onClick={openShopping}>
+                <span aria-hidden="true">🛒</span><span>Shopping</span><span aria-hidden="true">›</span>
+              </button>
+            </nav>}
+            <div className="bs-menu-tools">
+              <button onClick={() => setSheet({ kind: "projects" })}>Projects</button>
+              <button onClick={() => setSheet({ kind: "settings" })}>Settings</button>
+              <button onClick={() => setSheet({ kind: "help" })}>Help</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {!sheet && (narrow || !showCapture) && !(view === "wedding" && wedTab === "todos") && view !== "finance" && view !== "messages" && !(view === "us" && usSection === "chat") && (
         <div className="bs-fabs">

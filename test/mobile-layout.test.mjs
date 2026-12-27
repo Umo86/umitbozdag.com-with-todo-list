@@ -3,11 +3,11 @@ import { test } from "node:test";
 import { keyboardIsOpen, mobileNavigation } from "../lib/mobile-layout.ts";
 
 test("personal navigation has five usable targets and retains every section", () => {
-  const all = ["today", "mine", "finance", "joint", "wedding", "calendar", "us"].map(id => ({ id }));
+  const all = ["today", "mine", "joint", "calendar", "us", "wedding", "finance"].map(id => ({ id }));
   const { primary, more } = mobileNavigation(all);
-  assert.deepEqual(primary.map(item => item.id), ["today", "mine", "calendar", "us"]);
+  assert.deepEqual(primary.map(item => item.id), ["today", "mine", "joint", "calendar"]);
   assert.equal(primary.length + 1, 5);
-  assert.deepEqual(more.map(item => item.id), ["finance", "joint", "wedding"]);
+  assert.deepEqual(more.map(item => item.id), ["us", "wedding", "finance"]);
   assert.deepEqual([...primary, ...more].map(item => item.id).sort(), all.map(item => item.id).sort());
 });
 test("work keeps direct navigation without exposing personal sections", () => {
