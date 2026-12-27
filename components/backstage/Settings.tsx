@@ -3,13 +3,13 @@
 // You: who's signed in, help, reminder and notification settings, and
 // signing out.
 import { useEffect, useState } from "react";
-import { currentPushAddress, exactAlarms, forgetPush, hasPush, isApp, openExactAlarmSetting, prepareNotifications } from "./native";
+import { currentPushAddress, exactAlarms, forgetPush, pushLabels, type PhoneStatus, isApp, openExactAlarmSetting } from "./native";
 import { disablePush, enablePush, pushState, type PushState } from "./push";
 import type { Me, Space } from "./types";
 import type { Backstage } from "./useBackstage";
 import DeviceCheck from "./DeviceCheck";
 
-export default function Settings({ bs, me, space, onClose, onHelp }: { bs: Backstage; me: Me; space: Space; onClose: () => void; onHelp: () => void }) {
+export default function Settings({ phoneStatus, bs, me, space, onClose, onHelp }: { phoneStatus: PhoneStatus; bs: Backstage; me: Me; space: Space; onClose: () => void; onHelp: () => void }) {
   const [exact, setExact] = useState<"granted" | "denied" | "n/a">("n/a");
   const [notif, setNotif] = useState<string>("");
   const [push, setPush] = useState<PushState>("unsupported");
@@ -55,14 +55,9 @@ export default function Settings({ bs, me, space, onClose, onHelp }: { bs: Backs
         <h3 className="bs-sub">Reminders and notifications</h3>
         {bs.preview ? <p className="bs-hint">Notifications need the live service. In this preview you can set task reminders and test their controls without sending device notifications.</p> : isApp() ? (
           <>
-            <p className="bs-hint">
-              Reminders are set on this phone, so they go off even when the app is closed.{" "}
-              {hasPush()
-                ? "Hearts, messages and changes to joint to-dos arrive as notifications too, even with the app closed."
-                : "Hearts and messages show when you open the app; a newer version of the app delivers them as notifications when it is closed."}
-            </p>
+            <p className="bs-hint" role="status">{pushLabels[phoneStatus]}</p>
             <div className="bs-row-btns">
-              {hasPush() && (
+              {phoneStatus === "on" && (
                 <button
                   className="btn ghost"
                   disabled={testingPhone}
@@ -87,12 +82,8 @@ export default function Settings({ bs, me, space, onClose, onHelp }: { bs: Backs
               )}
               <button
                 className="btn ghost"
-                onClick={() =>
-                  prepareNotifications().then(p => {
-                    if (p === "granted" && hasPush()) window.dispatchEvent(new Event("backstage:check-push"));
-                    bs.say(p !== "granted" ? "Allow notifications in Android settings." : !hasPush() ? "Install the latest Backstage 2 for push notifications." : currentPushAddress() ? "This phone is registered." : "Connecting this phone. Try the test in a few seconds.");
-                  })
-                }
+                disabled={["idle", "connecting", "saving"].includes(phoneStatus)}
+                onClick={() => window.dispatchEvent(new Event("backstage:check-push"))}
               >
                 Check notifications
               </button>

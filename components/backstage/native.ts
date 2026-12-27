@@ -255,70 +255,99 @@ export function buzz(pattern: number[]) {
 }
 
 // ——— push notifications (Firebase Cloud Messaging) ———
-// Only an app built with the Firebase config can register (asking Firebase
-// for an address without it would crash the app), and such a build says so in
-// its user agent: "BackstageFCM/2" (see mobile/prepare.mjs).
-export const hasPush = () => isApp() && /\bBackstageFCM\/2\b/.test(navigator.userAgent);
+// Builds through 59 share the package but lack Firebase resources. Never
+// call the push plugin on those builds. WebView user agents can be modified.
+export const pushLabels = {
+  idle: "Checking this phone…",
+  connecting: "Connecting to Firebase…",
+  saving: "Registering this phone with Backstage…",
+  on: "This phone is registered for push notifications.",
+  update: "Install Backstage 2 build 60 or newer for push notifications.",
+  denied: "Allow notifications for Backstage 2 in Android settings.",
+  bridge: "Android app services are unavailable. Close and reopen Backstage 2.",
+  firebase: "Firebase could not register this phone. Check Google Play services and your connection.",
+  timeout: "Registration timed out. Check your connection and try again.",
+  server: "Backstage couldn’t save this phone. Check your connection and try again.",
+  session: "Sign in again to register this phone.",
+} as const;
+export type PhoneStatus = keyof typeof pushLabels;
 let registeredAddress: string | undefined;
 export const currentPushAddress = () => registeredAddress;
 let generation = 0;
+let pushEnabled = false;
+export function stopPush() {
+  generation++;
+  registeredAddress = undefined;
+}
 
-/**
- * Register this phone for push: asks Firebase for the phone's address and
- * hands it to `save` (which gives it to the server). `onOpen` gets the link
- * of a notification the person tapped. Safe to call on every start.
- */
-export async function registerPush(save: (token: string) => Promise<unknown>, onOpen: (url: string) => void): Promise<"on" | "denied" | "off"> {
-  if (!hasPush()) return "off";
+export async function registerPush(
+  save: (token: string) => Promise<unknown>,
+  onOpen: (url: string) => void,
+  status: (value: PhoneStatus) => void,
+  onTest: () => void
+): Promise<PhoneStatus> {
   const attempt = ++generation;
   registeredAddress = undefined;
+  if (!isApp()) return "bridge";
   try {
-    if ((await (await import("@capacitor/app")).App.getInfo()).id !== "com.umitbozdag.backstage2") return "off";
+    const { App } = await import("@capacitor/app");
+    const info = await App.getInfo();
+    if (info.id !== "com.umitbozdag.backstage2" || !/^\d+$/.test(info.build) || Number(info.build) < 60) return "update";
+    if (attempt !== generation) return "idle";
+    pushEnabled = true;
     const { PushNotifications: PN } = await import("@capacitor/push-notifications");
     let perm = await PN.checkPermissions();
-    if (perm.receive !== "granted") perm = await PN.requestPermissions();
+    if (perm.receive === "prompt" || perm.receive === "prompt-with-rationale") perm = await PN.requestPermissions();
     if (perm.receive !== "granted") return "denied";
-    await PN.createChannel({
-      id: "backstage",
-      name: "Hearts, messages and updates",
-      description: "When the other person sends a heart or a message, or changes something you share",
-      importance: 4,
-      visibility: 1,
-      vibration: true,
-    }).catch(() => {});
-    if (attempt !== generation) return "off";
+    if (attempt !== generation) return "idle";
+    status("connecting");
     await PN.removeAllListeners();
-    let finish!: (value: "on" | "off") => void;
-    const result = new Promise<"on" | "off">(resolve => { finish = resolve; });
+    await PN.createChannel({
+      id: "backstage", name: "Hearts, messages and updates",
+      description: "Messages and updates to shared lists",
+      importance: 4, visibility: 1, vibration: true,
+    }).catch(() => {});
+    let finish!: (value: PhoneStatus) => void;
+    const result = new Promise<PhoneStatus>(resolve => { finish = resolve; });
     await PN.addListener("registration", async t => {
-      if (attempt !== generation) return;
+      if (attempt !== generation || !t.value) return;
+      status("saving");
       try {
         await save(t.value);
         if (attempt !== generation) return;
         registeredAddress = t.value;
+        status("on");
         finish("on");
-      } catch { finish("off"); }
+      } catch (error) {
+        if (attempt !== generation) return;
+        const failure = (error as {status?: number}).status === 401 ? "session" : "server";
+        status(failure);
+        finish(failure);
+      }
     });
-    await PN.addListener("registrationError", () => finish("off"));
-    await PN.addListener("pushNotificationActionPerformed", (a) => {
-      const url = (a.notification.data as { url?: string } | undefined)?.url;
-      if (url) onOpen(url);
+    await PN.addListener("registrationError", () => {
+      if (attempt === generation && !registeredAddress) finish("firebase");
     });
-    await PN.register();
-    const timeout = setTimeout(() => finish("off"), 15000);
-    return await result.finally(() => clearTimeout(timeout));
+    await PN.addListener("pushNotificationReceived", notification => {
+      if (attempt === generation && notification.data?.kind === "phone-test") onTest();
+    });
+    await PN.addListener("pushNotificationActionPerformed", a => {
+      const url = a.notification.data?.url;
+      if (attempt === generation && typeof url === "string") onOpen(url);
+    });
+    if (attempt !== generation) return "idle";
+    void PN.register().catch(() => finish("firebase"));
+    return await result;
   } catch {
-    return "off";
+    return "bridge";
   }
 }
 
-/** Signing out: this phone stops getting the person's notifications. */
 export async function forgetPush(drop: (token: string) => Promise<unknown>): Promise<void> {
-  if (!hasPush()) return;
-  generation++;
   const token = registeredAddress;
-  registeredAddress = undefined;
+  stopPush();
   if (token) await drop(token).catch(() => {});
+  if (!pushEnabled) return;
   const { PushNotifications: PN } = await import("@capacitor/push-notifications");
   await PN.removeAllListeners();
   await PN.unregister().catch(() => {});

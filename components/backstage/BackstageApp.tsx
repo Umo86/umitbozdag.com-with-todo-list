@@ -33,7 +33,7 @@ import Settings from "./Settings";
 import TaskDrawer from "./TaskDrawer";
 import TaskList from "./TaskList";
 import { enablePush, pushState } from "./push";
-import { BUZZ, buzz, isApp, listen, prepareNotifications, currentPushAddress, registerPush, syncReminders, type Extra, type NotificationAction } from "./native";
+import { BUZZ, buzz, isApp, listen, prepareNotifications, currentPushAddress, registerPush, stopPush, type PhoneStatus, syncReminders, type Extra, type NotificationAction } from "./native";
 import { forMe, nameOf, type WeddingTab, type Assignee, type ChatMessage, type ListName, type Space } from "./types";
 import { useBackstage } from "./useBackstage";
 
@@ -88,6 +88,7 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
   useDialogFocus();
   const bs = useBackstage(preview);
   const { phase, me, tasks, projects, events, users } = bs;
+  const [phoneStatus, setPhoneStatus] = useState<PhoneStatus>("idle");
   const narrow = useNarrow();
   const keyboard = useMobileViewport();
   const [viewState, setViewState] = useState<View>("today");
@@ -236,21 +237,51 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
     if (preview || phase.kind !== "app" || !isApp()) return;
     let off = () => {};
     let disposed = false;
-    const syncPush = () => void prepareNotifications().then((p) => {
+    let busy = false;
+    let retries = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let last: PhoneStatus = "idle";
+    const report = (value: PhoneStatus) => {
       if (disposed) return;
-      setNotifOff(p !== "granted");
-      if (p !== "granted") return;
-      // push: hearts, messages and joint to-dos reach this phone when the app is closed
-      void registerPush(
-        (token) => bs.api("/push/fcm", { method: "POST", body: { token } }),
-        (url) => {
-          const view = /[?&]view=(joint|wedding|calendar|mine|today|us)\b/.exec(url)?.[1] as View | undefined;
-          if (view) setView(view);
-        }
-      );
-    }).catch(() => { if (!disposed) setNotifOff(true); });
-    syncPush();
+      last = value;
+      setPhoneStatus(value);
+      if (value === "on") { clearTimeout(retry); retries = 0; }
+    };
+    const syncPush = async () => {
+      if (disposed || busy) return;
+      busy = true;
+      clearTimeout(retry);
+      report("idle");
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const outcome = await Promise.race([
+        registerPush(
+          token => bs.api("/push/fcm", { method: "POST", body: { token } }),
+          url => {
+            const target = /[?&]view=(joint|wedding|calendar|mine|today|us)\b/.exec(url)?.[1] as View | undefined;
+            if (target) setView(target);
+          }, report, () => bs.say("Backstage 2 test notification received on this phone.")),
+        new Promise<PhoneStatus>(resolve => { timer = setTimeout(() => resolve("timeout"), 20000); }),
+      ]);
+      clearTimeout(timer);
+      if (disposed) return;
+      busy = false;
+      const state = currentPushAddress() ? "on" : outcome;
+      report(state);
+      if (["bridge", "firebase", "timeout", "server"].includes(state) && retries === 0) {
+        void bs.api("/push/fcm", { method: "POST", body: { stage: state } }).catch(() => {});
+      }
+      // Local actions and exact alarms are independent of push registration.
+      void prepareNotifications().then(p => {
+        if (!disposed) setNotifOff(p !== "granted");
+      }).catch(() => {});
+      if (["firebase", "server", "timeout", "bridge"].includes(state) && retries < 3) {
+        retry = setTimeout(syncPush, [5000, 15000, 45000][retries++]);
+      }
+    };
+    const reconnect = () => { if (!currentPushAddress() && last !== "update") void syncPush(); };
+    void syncPush();
     window.addEventListener("backstage:check-push", syncPush);
+    window.addEventListener("online", reconnect);
     void listen({
       onNotification,
       onLink: (path) => {
@@ -258,7 +289,7 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
         if (path === "add") setSheet({ kind: "new-task" });
       },
       onResume: () => {
-        if (!currentPushAddress()) syncPush();
+        reconnect();
         void live.current.refresh();
         window.dispatchEvent(new Event("backstage:resume"));
       },
@@ -276,7 +307,14 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
         return false;
       },
     }).then((f) => (off = f));
-    return () => { disposed = true; window.removeEventListener("backstage:check-push", syncPush); off(); };
+    return () => {
+      disposed = true;
+      stopPush();
+      clearTimeout(retry);
+      window.removeEventListener("backstage:check-push", syncPush);
+      window.removeEventListener("online", reconnect);
+      off();
+    };
   }, [phase.kind, me?.id, preview, onNotification, setView]);
 
   useEffect(() => {
@@ -1226,7 +1264,7 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
       )}
       {sheet?.kind === "projects" && <Projects bs={bs} space={space} projects={myProjects} onClose={() => setSheet(null)} />}
       {sheet?.kind === "settings" && (
-        <Settings bs={bs} me={me} space={space} onClose={() => setSheet(null)} onHelp={() => setSheet({ kind: "help" })} />
+        <Settings phoneStatus={phoneStatus} bs={bs} me={me} space={space} onClose={() => setSheet(null)} onHelp={() => setSheet({ kind: "help" })} />
       )}
       {sheet?.kind === "help" && <Help onClose={() => setSheet(null)} onReplayWelcome={() => setSheet({ kind: "welcome" })} />}
       {sheet?.kind === "welcome" && <Welcome me={me} users={users} onClose={() => setSheet(null)} />}

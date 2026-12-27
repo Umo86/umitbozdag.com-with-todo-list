@@ -69,8 +69,8 @@ export async function sendFcm(tokens: string[], note: Note) {
         try {
           const r = await post(endpoint, { message: {
             token, notification: { title: note.title, body: note.body },
-            data: { url: note.url ?? "/backstage" },
-            android: { priority: "HIGH", ttl: "86400s", notification: {
+            data: { url: note.url ?? "/backstage", ...(note.tag === "test" ? { kind: "phone-test" } : {}) },
+            android: { priority: "HIGH", ttl: note.tag === "test" ? "300s" : "86400s", notification: {
               channel_id: "backstage", icon: "ic_stat_backstage", color: "#1a47ff",
               ...(note.tag ? { tag: note.tag } : {}),
             } },

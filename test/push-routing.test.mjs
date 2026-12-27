@@ -49,3 +49,13 @@ test("both accounts receive only their own notifications, including after reassi
   assert.deepEqual(sent, [phone(2)]);
   assert.deepEqual((await sql.query("select * from tasks")).rows, [{id:123}]);
 });
+
+test("one test per account, with no repeats or expired sends", async () => {
+  await sql.exec("insert into backstage2_push_tests values ('umit',now()+interval '1 hour','pending'),('dilfiraz',now()-interval '1 hour','pending')");
+  sent.length = 0;
+  await device.POST(req("umit", 3));
+  await device.POST(req("umit", 3));
+  await device.POST(req("dilfiraz", 4));
+  assert.deepEqual(sent, [phone(3)]);
+  assert.equal((await sql.query("select state from backstage2_push_tests where user_id='umit'")).rows[0].state, "accepted");
+});
