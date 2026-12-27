@@ -3,7 +3,7 @@
 // You: who's signed in, help, reminder and notification settings, and
 // signing out.
 import { useEffect, useState } from "react";
-import { exactAlarms, forgetPush, hasPush, isApp, openExactAlarmSetting, prepareNotifications } from "./native";
+import { currentPushAddress, exactAlarms, forgetPush, hasPush, isApp, openExactAlarmSetting, prepareNotifications } from "./native";
 import { disablePush, enablePush, pushState, type PushState } from "./push";
 import type { Me, Space } from "./types";
 import type { Backstage } from "./useBackstage";
@@ -13,6 +13,7 @@ export default function Settings({ bs, me, space, onClose, onHelp }: { bs: Backs
   const [exact, setExact] = useState<"granted" | "denied" | "n/a">("n/a");
   const [notif, setNotif] = useState<string>("");
   const [push, setPush] = useState<PushState>("unsupported");
+  const [testingPhone, setTestingPhone] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
 
   useEffect(() => {
@@ -64,20 +65,33 @@ export default function Settings({ bs, me, space, onClose, onHelp }: { bs: Backs
               {hasPush() && (
                 <button
                   className="btn ghost"
-                  onClick={() => {
-                    bs.say("A test notification is coming in about 6 seconds. Close the app now to see it arrive.");
-                    bs.api("/push/test", { method: "POST", body: {} }).catch((e: Error) => bs.say(e.message, "error"));
+                  disabled={testingPhone}
+                  onClick={async () => {
+                    const token = currentPushAddress();
+                    if (!token) {
+                      window.dispatchEvent(new Event("backstage:check-push"));
+                      bs.say("Connecting this phone. Allow notifications and try again in a few seconds.");
+                      return;
+                    }
+                    setTestingPhone(true);
+                    bs.say("Return to your home screen now. The test runs in six seconds.");
+                    try {
+                      await bs.api("/push/test", { method: "POST", body: { token } });
+                      bs.say("Firebase accepted the test. Check this phone’s notifications.");
+                    } catch (err) { bs.say((err as Error).message, "error"); }
+                    finally { setTestingPhone(false); }
                   }}
                 >
-                  Send me a test notification
+                  {testingPhone ? "Testing…" : "Send me a test notification"}
                 </button>
               )}
               <button
                 className="btn ghost"
                 onClick={() =>
-                  prepareNotifications().then((p) =>
-                    bs.say(p === "granted" ? "Notifications are on." : "Turn on notifications for Backstage in Android settings.")
-                  )
+                  prepareNotifications().then(p => {
+                    if (p === "granted" && hasPush()) window.dispatchEvent(new Event("backstage:check-push"));
+                    bs.say(p !== "granted" ? "Allow notifications in Android settings." : !hasPush() ? "Install the latest Backstage 2 for push notifications." : currentPushAddress() ? "This phone is registered." : "Connecting this phone. Try the test in a few seconds.");
+                  })
                 }
               >
                 Check notifications

@@ -35,23 +35,29 @@ console.log("prepared app pages for", site);
 // so the page knows it is safe to register for push; without it the app
 // builds and runs exactly as before, just without push.
 const fcm = (process.env.GOOGLE_SERVICES_JSON ?? "").trim();
+let pushReady = false;
 if (fcm) {
   let ok = false;
   try {
     const cfg = JSON.parse(fcm);
     const config = JSON.parse(readFileSync(new URL("./capacitor.config.json", import.meta.url)));
-    ok = (cfg.client ?? []).some((c) => c?.client_info?.android_client_info?.package_name === config.appId);
+    ok = cfg.project_info?.project_id === "backstage-6a4e6" && (cfg.client ?? []).some((c) => c?.client_info?.android_client_info?.package_name === config.appId);
     if (ok) {
       writeFileSync(new URL("./android/app/google-services.json", import.meta.url), JSON.stringify(cfg));
-      if (!/BackstageFCM\//.test(config.android.appendUserAgent)) config.android.appendUserAgent += " BackstageFCM/1";
+      if (!/BackstageFCM\//.test(config.android.appendUserAgent)) config.android.appendUserAgent += " BackstageFCM/2";
       writeFileSync(new URL("./capacitor.config.json", import.meta.url), JSON.stringify(config, null, 2) + "\n");
+      pushReady = true;
       console.log("push notifications: on (Firebase project", cfg.project_info?.project_id + ")");
     } else {
       console.warn(`push notifications: OFF. GOOGLE_SERVICES_JSON has no Android app with the package name ${config.appId}.`);
     }
   } catch (e) {
-    console.warn("push notifications: OFF. GOOGLE_SERVICES_JSON is not valid JSON:", e.message);
+    console.warn("Invalid Firebase configuration");
   }
 } else {
   console.log("push notifications: off (no GOOGLE_SERVICES_JSON secret set)");
+}
+
+if (process.env.GITHUB_ACTIONS === "true" && !pushReady) {
+  throw new Error("Backstage 2 requires a matching Firebase Android configuration.");
 }

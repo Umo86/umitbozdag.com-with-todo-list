@@ -1,6 +1,15 @@
 [
   {
     "date": "2026-12-27",
+    "title": "Phone notifications for Backstage 2",
+    "items": [
+      "Install the latest Backstage 2 on each phone and allow notifications for chat, hearts and shared tasks.",
+      "Use Settings to send a test to the phone you are holding.",
+      "Your existing Work, Personal and Joint lists stay in the same account."
+    ]
+  },
+  {
+    "date": "2026-12-27",
     "title": "Backstage 2 for Android",
     "items": [
       "Install Backstage 2 alongside the original app and sign in to access the same saved lists.",

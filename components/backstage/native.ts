@@ -257,9 +257,11 @@ export function buzz(pattern: number[]) {
 // ——— push notifications (Firebase Cloud Messaging) ———
 // Only an app built with the Firebase config can register (asking Firebase
 // for an address without it would crash the app), and such a build says so in
-// its user agent: "BackstageFCM/1" (see mobile/prepare.mjs).
-export const hasPush = () => isApp() && /\bBackstageFCM\//.test(navigator.userAgent);
-const PUSH_KEY = "backstage:push-address";
+// its user agent: "BackstageFCM/2" (see mobile/prepare.mjs).
+export const hasPush = () => isApp() && /\bBackstageFCM\/2\b/.test(navigator.userAgent);
+let registeredAddress: string | undefined;
+export const currentPushAddress = () => registeredAddress;
+let generation = 0;
 
 /**
  * Register this phone for push: asks Firebase for the phone's address and
@@ -268,7 +270,10 @@ const PUSH_KEY = "backstage:push-address";
  */
 export async function registerPush(save: (token: string) => Promise<unknown>, onOpen: (url: string) => void): Promise<"on" | "denied" | "off"> {
   if (!hasPush()) return "off";
+  const attempt = ++generation;
+  registeredAddress = undefined;
   try {
+    if ((await (await import("@capacitor/app")).App.getInfo()).id !== "com.umitbozdag.backstage2") return "off";
     const { PushNotifications: PN } = await import("@capacitor/push-notifications");
     let perm = await PN.checkPermissions();
     if (perm.receive !== "granted") perm = await PN.requestPermissions();
@@ -281,24 +286,28 @@ export async function registerPush(save: (token: string) => Promise<unknown>, on
       visibility: 1,
       vibration: true,
     }).catch(() => {});
+    if (attempt !== generation) return "off";
     await PN.removeAllListeners();
-    await PN.addListener("registration", (t) => {
+    let finish!: (value: "on" | "off") => void;
+    const result = new Promise<"on" | "off">(resolve => { finish = resolve; });
+    await PN.addListener("registration", async t => {
+      if (attempt !== generation) return;
       try {
-        localStorage.setItem(PUSH_KEY, t.value);
-      } catch {
-        /* fine */
-      }
-      void save(t.value).catch(() => {});
+        await save(t.value);
+        if (attempt !== generation) return;
+        registeredAddress = t.value;
+        finish("on");
+      } catch { finish("off"); }
     });
-    await PN.addListener("registrationError", (e) => console.warn("push registration failed:", e.error));
+    await PN.addListener("registrationError", () => finish("off"));
     await PN.addListener("pushNotificationActionPerformed", (a) => {
       const url = (a.notification.data as { url?: string } | undefined)?.url;
       if (url) onOpen(url);
     });
     await PN.register();
-    return "on";
-  } catch (e) {
-    console.warn("push setup failed:", e);
+    const timeout = setTimeout(() => finish("off"), 15000);
+    return await result.finally(() => clearTimeout(timeout));
+  } catch {
     return "off";
   }
 }
@@ -306,12 +315,11 @@ export async function registerPush(save: (token: string) => Promise<unknown>, on
 /** Signing out: this phone stops getting the person's notifications. */
 export async function forgetPush(drop: (token: string) => Promise<unknown>): Promise<void> {
   if (!hasPush()) return;
-  let token: string | null = null;
-  try {
-    token = localStorage.getItem(PUSH_KEY);
-    localStorage.removeItem(PUSH_KEY);
-  } catch {
-    /* fine */
-  }
+  generation++;
+  const token = registeredAddress;
+  registeredAddress = undefined;
   if (token) await drop(token).catch(() => {});
+  const { PushNotifications: PN } = await import("@capacitor/push-notifications");
+  await PN.removeAllListeners();
+  await PN.unregister().catch(() => {});
 }

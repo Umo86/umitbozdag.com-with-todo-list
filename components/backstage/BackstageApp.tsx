@@ -33,7 +33,7 @@ import Settings from "./Settings";
 import TaskDrawer from "./TaskDrawer";
 import TaskList from "./TaskList";
 import { enablePush, pushState } from "./push";
-import { BUZZ, buzz, isApp, listen, prepareNotifications, registerPush, syncReminders, type Extra, type NotificationAction } from "./native";
+import { BUZZ, buzz, isApp, listen, prepareNotifications, currentPushAddress, registerPush, syncReminders, type Extra, type NotificationAction } from "./native";
 import { forMe, nameOf, type WeddingTab, type Assignee, type ChatMessage, type ListName, type Space } from "./types";
 import { useBackstage } from "./useBackstage";
 
@@ -233,9 +233,11 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
   }, []);
 
   useEffect(() => {
-    if (phase.kind !== "app" || !isApp()) return;
+    if (preview || phase.kind !== "app" || !isApp()) return;
     let off = () => {};
-    void prepareNotifications().then((p) => {
+    let disposed = false;
+    const syncPush = () => void prepareNotifications().then((p) => {
+      if (disposed) return;
       setNotifOff(p !== "granted");
       if (p !== "granted") return;
       // push: hearts, messages and joint to-dos reach this phone when the app is closed
@@ -246,7 +248,9 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
           if (view) setView(view);
         }
       );
-    });
+    }).catch(() => { if (!disposed) setNotifOff(true); });
+    syncPush();
+    window.addEventListener("backstage:check-push", syncPush);
     void listen({
       onNotification,
       onLink: (path) => {
@@ -254,6 +258,7 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
         if (path === "add") setSheet({ kind: "new-task" });
       },
       onResume: () => {
+        if (!currentPushAddress()) syncPush();
         void live.current.refresh();
         window.dispatchEvent(new Event("backstage:resume"));
       },
@@ -271,8 +276,8 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
         return false;
       },
     }).then((f) => (off = f));
-    return () => off();
-  }, [phase.kind, onNotification, setView]);
+    return () => { disposed = true; window.removeEventListener("backstage:check-push", syncPush); off(); };
+  }, [phase.kind, me?.id, preview, onNotification, setView]);
 
   useEffect(() => {
     if (phase.kind !== "app" || !isApp() || !me) return;

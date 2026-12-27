@@ -1,3 +1,4 @@
+import { ensurePushDevices } from "./push-devices";
 import webpush from "web-push";
 import { db } from "./db";
 import { nameOf } from "./names";
@@ -7,7 +8,7 @@ import { fcmReady, sendFcm } from "./fcm";
 // - browsers that switched notifications on get a Web Push at once
 //   (keys in VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY; subscriptions in push_subs)
 // - the Android app gets a push through Firebase Cloud Messaging, so it
-//   arrives with the app closed (see lib/fcm.ts; phones in fcm_tokens)
+//   arrives with the app closed (see lib/fcm.ts; phones in backstage2_push_devices)
 // - an open Backstage also hears about everything by itself (the heartbeat)
 
 let ready: boolean | null = null;
@@ -31,11 +32,12 @@ export async function notify(userId: string, note: Note): Promise<void> {
 async function toPhones(userId: string, note: Note): Promise<void> {
   if (!fcmReady()) return;
   try {
-    const r = await db().query(`select token from fcm_tokens where user_id = $1`, [userId]);
-    const dead = await sendFcm(r.rows.map((x) => x.token as string), note);
-    if (dead.length) await db().query(`delete from fcm_tokens where token = any($1::text[])`, [dead]);
+    await ensurePushDevices();
+    const r = await db().query(`select token from backstage2_push_devices where user_id = $1`, [userId]);
+    const { dead } = await sendFcm(r.rows.map((x) => x.token as string), note);
+    if (dead.length) await db().query(`delete from backstage2_push_devices where token = any($1::text[]) and user_id = $2`, [dead, userId]);
   } catch (err) {
-    console.error("notify (phones) error:", err);
+    console.error("Phone notification unavailable");
   }
 }
 
