@@ -122,18 +122,9 @@ A small Capacitor app that opens Backstage at the address in
 Reminders added on a computer reach the phone the next time the app is
 opened (it refreshes whenever it comes to the front).
 
-**Getting the app:** every push that touches `mobile/` makes GitHub build it
-(`.github/workflows/android.yml`) and publish it as the `android-latest`
-release: open
-https://github.com/Umo86/umitbozdag.com-with-todo-list/releases/download/android-latest/Backstage.apk
-on the phone and install it (Android asks once to allow installs from the
-browser).
+**Getting the app** — Visit https://umitbozdag.com/app for Backstage 2. It installs alongside the original Backstage app. Keep the original installation and check local reminders separately. Build 50 stays available on the original release channel.
 
-**Updates install over the old app** only if every build is signed with the
-same key. Add two repository secrets (GitHub → Settings → Secrets and
-variables → Actions): `ANDROID_KEYSTORE_B64` (the keystore file, base64) and
-`ANDROID_KEYSTORE_PASSWORD`. Without them each build uses a throwaway key and
-the old app has to be uninstalled before installing a new one.
+**Signing and publication** — See [Safe Android releases](APP-UPDATES.md#safe-android-releases). Publication requires the permanent Backstage 2 signing key. There is no debug signing fallback.
 
 **Changing the address** the app opens: edit `server.url` in
 `mobile/capacitor.config.json` and push; the next APK uses it. The address

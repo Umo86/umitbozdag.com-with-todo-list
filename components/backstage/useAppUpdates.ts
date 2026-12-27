@@ -63,7 +63,12 @@ export function useAppUpdates(options: { preview: boolean; saving: () => boolean
       } catch { /* keep working offline; retry on resume or reconnect */ }
       try {
         if (isApp()) {
-          if (!installed) installed = (await (await import("@capacitor/app")).App.getInfo()).build;
+          if (!installed) {
+            const info = await (await import("@capacitor/app")).App.getInfo();
+            // Build numbers alone cannot identify an Android package.
+            if (info.id !== "com.umitbozdag.backstage2") return;
+            installed = info.build;
+          }
           const response = await fetch("/api/backstage/app-release", { cache: "no-store" });
           if (response.ok && !stopped) {
             const release = await response.json() as { build: number | null; compatibleFromBuild: number | null };

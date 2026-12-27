@@ -1,6 +1,15 @@
 [
   {
     "date": "2026-12-27",
+    "title": "Backstage 2 for Android",
+    "items": [
+      "Install Backstage 2 alongside the original app and sign in to access the same saved lists.",
+      "Check your reminder settings in Backstage 2. The original app keeps its local data.",
+      "Future Android updates use the same verified Backstage 2 signing identity."
+    ]
+  },
+  {
+    "date": "2026-12-27",
     "title": "Easier access to your lists and menus",
     "items": [
       "Open Work, Personal or Joint tasks from Today or any everyday task list.",

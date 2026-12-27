@@ -19,3 +19,24 @@ test("unverified legacy APKs and installs outside the verified signing chain nev
   assert.equal(compatibleAppUpdate("51", 52, 50), true);
   for (const invalid of [0, -1, 50.5, "50", null]) assert.equal(compatibleAppUpdate("50", 51, invalid), false);
 });
+
+test("Backstage 2 metadata and download point to the same release, separate from build 50", async t => {
+  const { APK_URL, LEGACY_APK_URL, latestRelease } = await import("../lib/app-download.ts");
+  assert.ok(APK_URL.endsWith("/android-v2-latest/Backstage2.apk"));
+  assert.ok(LEGACY_APK_URL.endsWith("/android-latest/Backstage.apk"));
+  let asset = "Backstage.apk";
+  t.mock.method(globalThis, "fetch", async url => {
+    assert.ok(url.endsWith("/releases/tags/android-v2-latest"));
+    return Response.json({
+      name: "Backstage 2 for Android · build 61",
+      body: "Compatible updates from build 60",
+      assets: [{ name: asset, size: 123, state: "uploaded" }],
+    });
+  });
+  assert.equal((await latestRelease()).build, null);
+  asset = "Backstage2.apk";
+  const release = await latestRelease();
+  assert.equal(release.build, 61);
+  assert.equal(compatibleAppUpdate("50", release.build, release.compatibleFromBuild), false);
+  assert.equal(compatibleAppUpdate("60", release.build, release.compatibleFromBuild), true);
+});

@@ -8,9 +8,11 @@ The phone layout uses a viewport-height shell with a separately scrolling page a
 
 ## Safe Android releases
 
-The Android workflow requires the original `ANDROID_KEYSTORE_B64` and `ANDROID_KEYSTORE_PASSWORD` repository secrets. `ANDROID_KEY_ALIAS` is optional (default `backstage`). Never create a replacement key to work around a missing original. A key that differs from the installed app cannot update that installation in place.
+Backstage 2 uses the separate application ID `com.umitbozdag.backstage2`. Build 50 remains available on `android-latest`. The two installations have separate local storage. Only Backstage 2 receives native update prompts.
 
-Before publication, `scripts/verify-android-update.sh` verifies the APK signature and compares its certificate, application ID and version code with the current `android-latest` APK. Missing keys, incompatible certificates or a non-increasing build stop publication. The previous download remains available. Each compatible build is uploaded to its own release before replacing the stable download; the stable release is no longer deleted.
+The release workflow uses the encrypted GitHub Actions secrets `BACKSTAGE2_KEYSTORE_B64` and `BACKSTAGE2_KEYSTORE_PASSWORD`. Gradle builds unsigned. Android build tools sign in a separate step. The verifier pins the public certificate fingerprint, including for the first release. Never replace this identity to resolve a build failure. Firebase push requires the optional `BACKSTAGE2_GOOGLE_SERVICES_JSON` configuration for the new package.
+
+Before publication, `scripts/verify-android-update.sh` verifies the APK signature and compares its certificate, application ID and version code with the current `android-v2-latest` APK. Missing keys, incompatible certificates or a non-increasing build stop publication. The previous download remains available. Each compatible build is uploaded to its own release before replacing the stable download; the stable release is no longer deleted.
 
 If older installs were signed with different temporary debug keys, matching the latest published APK alone cannot guarantee compatibility with those older installs. Recover the key for each installed version. Do not recommend uninstalling: that removes local app data and scheduled reminders.
 
