@@ -12,8 +12,15 @@ globalThis.__phone = {
   addListener: async (event,fn) => {events[event] = fn},
   register: async () => events.registration({value:"simulated-phone-address"})
 };
+globalThis.__local={
+  checkPermissions:async()=>({display:"denied"}),
+  requestPermissions:async()=>({display:"denied"}),
+  registerActionTypes:async()=>{},
+  createChannel:async()=>{}
+};
 const mock = text => ({url:"data:text/javascript,"+encodeURIComponent(text),shortCircuit:true});
 registerHooks({resolve(id,context,next){
+  if(id==="@capacitor/local-notifications")return mock("export const LocalNotifications=globalThis.__local");
   if(id==="@capacitor/core")return mock("export const Capacitor={isNativePlatform:()=>true}");
   if(id==="@capacitor/app")return mock("export const App=globalThis.__mockApp");
   if(id==="@capacitor/push-notifications")return mock("export const PushNotifications=globalThis.__phone");
@@ -38,7 +45,20 @@ test("build 60 works without a user agent marker and waits for confirmed registr
   assert.equal(await registerPush(noop,noop,noop,noop),"firebase");
   info.build="59";
   assert.equal(await registerPush(noop,noop,noop,noop),"update");
-  info.build="60";
+});
+
+test("original Backstage uses local reminders without Firebase or a download",async()=>{
+  info.build="50";
   info.id="com.umitbozdag.backstage";
-  assert.equal(await registerPush(noop,noop,noop,noop),"update");
+  assert.equal(await registerPush(noop,noop,noop,noop),"original");
+  const {testLocalReminder}=await import("../components/backstage/native.ts");
+  const sent=[];
+  const local=globalThis.__local;
+  assert.equal(await testLocalReminder(),"denied");
+  local.checkPermissions=async()=>({display:"granted"});
+  local.schedule=async({notifications})=>sent.push(...notifications);
+  assert.equal(await testLocalReminder(),"sent");
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].channelId,"reminders");
+  assert.ok(sent[0].id>900000006);
 });

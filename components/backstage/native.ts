@@ -70,6 +70,19 @@ export async function prepareNotifications(): Promise<"granted" | "denied"> {
   return perm.display === "granted" ? "granted" : "denied";
 }
 
+// A separate ID outside the task and digest ranges. No task or server writes.
+export async function testLocalReminder(): Promise<"sent" | "denied"> {
+  if (await prepareNotifications() !== "granted") return "denied";
+  const [LN] = await plugins();
+  await LN.schedule({ notifications: [{
+    id: 910_000_000,
+    channelId: "reminders",
+    title: "Backstage",
+    body: "This is a test reminder from this phone.",
+  }] });
+  return "sent";
+}
+
 /** Whether Android lets reminders fire on the minute (Android 12+ setting). */
 export async function exactAlarms(): Promise<"granted" | "denied" | "n/a"> {
   if (!isApp()) return "n/a";
@@ -262,9 +275,10 @@ export const pushLabels = {
   connecting: "Connecting to Firebase…",
   saving: "Registering this phone with Backstage…",
   on: "This phone is registered for push notifications.",
+  original: "You’re using the original Backstage. Screens update automatically. This phone can show scheduled reminders. Open Backstage to see new messages and shared tasks.",
   update: "Install Backstage 2 build 60 or newer for push notifications.",
   denied: "Allow notifications for Backstage 2 in Android settings.",
-  bridge: "Android app services are unavailable. Close and reopen Backstage 2.",
+  bridge: "Android app services are unavailable. Close and reopen Backstage.",
   firebase: "Firebase could not register this phone. Check Google Play services and your connection.",
   timeout: "Registration timed out. Check your connection and try again.",
   server: "Backstage couldn’t save this phone. Check your connection and try again.",
@@ -292,6 +306,7 @@ export async function registerPush(
   try {
     const { App } = await import("@capacitor/app");
     const info = await App.getInfo();
+    if (info.id === "com.umitbozdag.backstage") return "original";
     if (info.id !== "com.umitbozdag.backstage2" || !/^\d+$/.test(info.build) || Number(info.build) < 60) return "update";
     if (attempt !== generation) return "idle";
     pushEnabled = true;

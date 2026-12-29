@@ -278,7 +278,7 @@ export default function BackstageApp({ preview = false }: { preview?: boolean })
         retry = setTimeout(syncPush, [5000, 15000, 45000][retries++]);
       }
     };
-    const reconnect = () => { if (!currentPushAddress() && last !== "update") void syncPush(); };
+    const reconnect = () => { if (!currentPushAddress() && last !== "update" && last !== "original") void syncPush(); };
     void syncPush();
     window.addEventListener("backstage:check-push", syncPush);
     window.addEventListener("online", reconnect);

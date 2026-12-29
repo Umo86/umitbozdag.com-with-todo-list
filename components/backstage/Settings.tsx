@@ -3,7 +3,7 @@
 // You: who's signed in, help, reminder and notification settings, and
 // signing out.
 import { useEffect, useState } from "react";
-import { currentPushAddress, exactAlarms, forgetPush, pushLabels, type PhoneStatus, isApp, openExactAlarmSetting } from "./native";
+import { testLocalReminder, currentPushAddress, exactAlarms, forgetPush, pushLabels, type PhoneStatus, isApp, openExactAlarmSetting } from "./native";
 import { disablePush, enablePush, pushState, type PushState } from "./push";
 import type { Me, Space } from "./types";
 import type { Backstage } from "./useBackstage";
@@ -57,6 +57,25 @@ export default function Settings({ phoneStatus, bs, me, space, onClose, onHelp }
           <>
             <p className="bs-hint" role="status">{pushLabels[phoneStatus]}</p>
             <div className="bs-row-btns">
+              {phoneStatus === "original" && (
+                <button
+                  className="btn ghost"
+                  disabled={testingPhone}
+                  onClick={async () => {
+                    setTestingPhone(true);
+                    try {
+                      const result = await testLocalReminder();
+                      bs.say(result === "sent"
+                        ? "Check this phone’s notifications for a Backstage reminder."
+                        : "Allow notifications in Android Settings › Apps › Backstage.");
+                    } catch {
+                      bs.say("Couldn’t send a reminder. Check this phone’s notification settings.", "error");
+                    } finally { setTestingPhone(false); }
+                  }}
+                >
+                  {testingPhone ? "Testing…" : "Test a reminder on this phone"}
+                </button>
+              )}
               {phoneStatus === "on" && (
                 <button
                   className="btn ghost"
@@ -80,13 +99,13 @@ export default function Settings({ phoneStatus, bs, me, space, onClose, onHelp }
                   {testingPhone ? "Testing…" : "Send me a test notification"}
                 </button>
               )}
-              <button
+              {phoneStatus !== "original" && <button
                 className="btn ghost"
                 disabled={["idle", "connecting", "saving"].includes(phoneStatus)}
                 onClick={() => window.dispatchEvent(new Event("backstage:check-push"))}
               >
                 Check notifications
-              </button>
+              </button>}
               {exact === "denied" && (
                 <button className="btn ghost" onClick={() => void openExactAlarmSetting()}>
                   Allow on-time reminders

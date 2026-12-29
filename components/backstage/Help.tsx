@@ -179,7 +179,7 @@ const TOPICS: Array<{ q: string; a: string[] }> = [
       "Signed out unexpectedly: sessions last 30 days, and changing a password signs that person out everywhere. Sign in again.",
       "No reminders on the phone: Settings › Apps › Backstage › Notifications on; also allow “Alarms & reminders”. Samsung/Xiaomi: Battery › Unrestricted.",
       "“Too many wrong passwords”: wait 15 minutes. Forgotten a password? Umit can set a new one.",
-      "New screens arrive from the live website: close and reopen the app. On a phone, More opens Finance, Joint and Wedding. If an Android package update is offered, download it and approve the update without uninstalling Backstage.",
+      "Save your changes, then close and reopen Backstage while online. The latest screens load automatically. You can keep using the original app.",
     ],
   },
 ];

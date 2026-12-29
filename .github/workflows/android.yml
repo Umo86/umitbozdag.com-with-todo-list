@@ -4,7 +4,8 @@ name: Android app
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "test/**"]
+    # The installed apps load web changes directly from production.
+    paths: ["mobile/**", "scripts/verify-android-update.sh"]
   workflow_dispatch:
 
 permissions:
